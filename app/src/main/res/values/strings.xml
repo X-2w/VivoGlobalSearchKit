@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">全局搜索增强</string>
+    <string name="xposed_desc">全局搜索增强：屏蔽综合页短视频卡片、Tab 排序/隐藏/自定义源、外链走系统默认浏览器、设置项内嵌。</string>
+</resources>

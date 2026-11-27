@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 背景圆角方块 -->
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M24,4 L84,4 A20,20 0 0 1 104,24 L104,84 A20,20 0 0 1 84,104 L24,104 A20,20 0 0 1 4,84 L4,24 A20,20 0 0 1 24,4 Z" />
+
+    <!-- 放大镜镜片 -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:pathData="M50,32 m-16,0 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0" />
+
+    <!-- 放大镜手柄 -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M62,44 L78,60" />
+
+    <!-- 齿轮齿（右上角小方块，表示“可配置”） -->
+    <path
+        android:fillColor="#8FB4FF"
+        android:pathData="M74,20 L86,20 L86,32 L74,32 Z" />
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M79,24 L81,24 L81,28 L79,28 Z" />
+</vector>

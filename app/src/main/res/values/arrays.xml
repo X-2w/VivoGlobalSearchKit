@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 推荐作用域：全局搜索 -->
+    <string-array name="xposed_scope">
+        <item>com.vivo.globalsearch</item>
+    </string-array>
+</resources>
