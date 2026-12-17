@@ -1,0 +1,27 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# 签名（绝对不要提交）
+keystore.jks
+keystore.properties
+*.jks
+*.keystore
+
+# 构建产物（APK 请走 Releases，不要放进仓库）
+out/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# 系统
+.DS_Store
+Thumbs.db
