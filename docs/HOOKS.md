@@ -1,13 +1,34 @@
 # Hook 点说明（逆向记录）
 
-目标：`com.vivo.globalsearch` **8.90.67.0**（混淆严重，下面的类名/字段名都是这个版本的实际名字）。
+目标：`com.vivo.globalsearch` **8.90.67.0 / 8.90.69.4**（混淆严重，下面的类名/字段名是这两个版本的实际名字）。
 换版本后大概率全部失效，需要按本文末尾的「重新定位」步骤重找。
 
 > 本文只记录**必要**的事实，方便以后维护。请勿用于其他用途。
 
+## 0. 两个版本的类名对照（v1.7.0 起自动识别）
+
+| 用途 | 8.90.67.0 | 8.90.69.4 |
+|---|---|---|
+| Tab 配置中心 | `fr.a` | `gr.a` |
+| WebViewClient | `gq.e` | `hq.e` |
+| 点开浏览器出口 | `utils.i0.F(...)` | `utils.j0.G(...)` |
+| 综合页网页区块 adapter | `adapter.k6` | `adapter.j6` |
+| 搜索开始（改 tab 名） | `SearchResultView.I(SearchInfoItem, boolean)` | `SearchResultView.K(...)` |
+| 取当前引擎 | `jm.c.a(kp.h).A()` | `st.i.o().A()` |
+| SearchViewCallback | `bq.g` | `cq.g` |
+| WebChangedListener | `kq.a` | `lq.a` |
+| 设置页构建方法 | `settingpage.view.g1/h0` 的 `j()` | `settingpage.view.q0`、`ej.*`、`eu.b` 的 `k()` |
+| Preference 点击监听 | `androidx.preference.x.c()` | `androidx.preference.x.d()` |
+| 资源 id `v_mask` | `0x7f0a0679` | `0x7f0a067c` |
+
+> ⚠️ 8.90.69.4 里 `fr.a`、`gq.e`、`k6`、`utils.i0` 这些旧名**依然存在**，但都是别的类。
+> 只按名字找类会挂错地方，必须用 `findClassWith(..., 方法名, 参数类型...)` 连方法签名一起校验
+> （见 `Hooks.java` 里的 `findClassWith` / `hookOnAny`）。
+> `v_mask` 这类资源 id 也别写死，用 `getIdentifier("v_mask", "id", pkg)` 现查。
+
 ---
 
-## 1. 类与字段对照
+## 1. 类与字段对照（以 8.90.67.0 名为准）
 
 | 混淆名 | 真实作用 | 关键成员 |
 |---|---|---|

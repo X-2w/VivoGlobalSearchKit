@@ -48,7 +48,7 @@ public class MainActivity extends AppCompatActivity {
         tabBox = findViewById(R.id.tabBox);
 
         TextView ver = findViewById(R.id.tvVersion);
-        ver.setText("v" + BuildConfig.VERSION_NAME + "　·　适配 全局搜索 8.90.67.0");
+        ver.setText("v" + BuildConfig.VERSION_NAME + "　·　适配 全局搜索 8.90.67.0 / 8.90.69.4");
 
         TextView footer = findViewById(R.id.tvFooter);
         footer.setText("这个模块不改系统应用本体：\n"
