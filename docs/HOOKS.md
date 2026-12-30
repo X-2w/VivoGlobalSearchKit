@@ -1,30 +1,33 @@
 # Hook 点说明（逆向记录）
 
-目标：`com.vivo.globalsearch` **8.90.67.0 / 8.90.69.4**（混淆严重，下面的类名/字段名是这两个版本的实际名字）。
+目标：`com.vivo.globalsearch` **8.90.67.0 / 8.90.69.4 / 8.90.71.4**（混淆严重，下面的类名/字段名是这三个版本的实际名字）。
 换版本后大概率全部失效，需要按本文末尾的「重新定位」步骤重找。
 
 > 本文只记录**必要**的事实，方便以后维护。请勿用于其他用途。
 
-## 0. 两个版本的类名对照（v1.7.0 起自动识别）
+## 0. 三个版本的类名对照（v1.7.0 起自动识别）
 
-| 用途 | 8.90.67.0 | 8.90.69.4 |
-|---|---|---|
-| Tab 配置中心 | `fr.a` | `gr.a` |
-| WebViewClient | `gq.e` | `hq.e` |
-| 点开浏览器出口 | `utils.i0.F(...)` | `utils.j0.G(...)` |
-| 综合页网页区块 adapter | `adapter.k6` | `adapter.j6` |
-| 搜索开始（改 tab 名） | `SearchResultView.I(SearchInfoItem, boolean)` | `SearchResultView.K(...)` |
-| 取当前引擎 | `jm.c.a(kp.h).A()` | `st.i.o().A()` |
-| SearchViewCallback | `bq.g` | `cq.g` |
-| WebChangedListener | `kq.a` | `lq.a` |
-| 设置页构建方法 | `settingpage.view.g1/h0` 的 `j()` | `settingpage.view.q0`、`ej.*`、`eu.b` 的 `k()` |
-| Preference 点击监听 | `androidx.preference.x.c()` | `androidx.preference.x.d()` |
-| 资源 id `v_mask` | `0x7f0a0679` | `0x7f0a067c` |
+| 用途 | 8.90.67.0 | 8.90.69.4 | 8.90.71.4 |
+|---|---|---|---|
+| Tab 配置中心 | `fr.a` | `gr.a` | `hr.a` |
+| WebViewClient | `gq.e` | `hq.e` | `iq.e` |
+| 结果列表适配器 | `qt.c` | `qt.c` | `rt.c` |
+| 点开浏览器出口 | `utils.i0.F(...)` | `utils.j0.G(...)` | `utils.h0.G(...)` |
+| 综合页网页区块 adapter | `adapter.k6` | `adapter.j6` | `adapter.k6` |
+| 搜索开始（改 tab 名） | `SearchResultView.I(SearchInfoItem, boolean)` | `SearchResultView.K(...)` | `SearchResultView.K(...)` |
+| 取当前引擎 | `jm.c.a(kp.h).A()` | `st.i.o().A()` | `tt.j.o().A()` |
+| SearchViewCallback | `bq.g` | `cq.g` | `dq.g` |
+| WebChangedListener | `kq.a` | `lq.a` | `mq.a` |
+| 设置页构建方法 | `settingpage.view.g1/h0` 的 `j()` | `settingpage.view.q0`、`ej.*`、`eu.b` 的 `k()` | `settingpage.view.r0`、`dj.*`、`fu.c` 的 `k()` |
+| Preference 点击监听 | `androidx.preference.x.c()` | `androidx.preference.x.d()` | `androidx.preference.x.f()` |
+| 资源 id `v_mask` | `0x7f0a0679` | `0x7f0a067c` | `0x7f0a0680`（已改为现查） |
 
-> ⚠️ 8.90.69.4 里 `fr.a`、`gq.e`、`k6`、`utils.i0` 这些旧名**依然存在**，但都是别的类。
+> ⚠️ 同名不同类的坑三版都有：比如 69.4 里 `fr.a` 是热搜类、`gq.e` 是 RecyclerView 适配器、
+> `k6` 是微博热搜项；71.4 里 `gr.a` 是热搜类、`hq.e` 是 RecyclerView 适配器、`j6` 是别的适配器。
 > 只按名字找类会挂错地方，必须用 `findClassWith(..., 方法名, 参数类型...)` 连方法签名一起校验
 > （见 `Hooks.java` 里的 `findClassWith` / `hookOnAny`）。
 > `v_mask` 这类资源 id 也别写死，用 `getIdentifier("v_mask", "id", pkg)` 现查。
+> `OnPreferenceClickListener` 的方法名（c/d/f）也不写死，按「一个参数、返回 boolean」认。
 
 ---
 
