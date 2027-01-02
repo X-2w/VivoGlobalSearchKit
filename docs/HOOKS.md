@@ -5,7 +5,26 @@
 
 > 本文只记录**必要**的事实，方便以后维护。请勿用于其他用途。
 
-## 0. 三个版本的类名对照（v1.7.0 起自动识别）
+## 0.5 v1.9.0 起：不再写死混淆名（自动发现）
+
+启动时 `Discovery.resolve()` 会解析目标 APK 的 dex（`DexIndex.java`，只读表头/类型/字段/方法引用表，
+不解析字节码、不加载类），按结构特征定位：
+
+| 入口 | 结构指纹 |
+|---|---|
+| WebViewClient | 父类 `com.vivo.v5.webkit.WebViewClient` + 有 `WebPageWebView` 类型字段 |
+| Tab 提供者 | `SearchResultView` 的字段类型，带 `(Context) → CopyOnWriteArrayList` 方法 |
+| 搜索开始方法 | `SearchResultView` 上 `(SearchInfoItem, boolean) → void` |
+| 结果列表适配器 | 有 `getView(int,View,ViewGroup)View` + `(int,ArrayList,String,int,String)V` |
+| 综合页网页区块 adapter | `result_page.adapter` 包下 + `getCount()` + `WebPageWebView` 字段 |
+| 打开浏览器出口 | `business_common.utils` 包下 + `(Context,String,String,int,String,ChannelScene)V` |
+| 设置页基类 | `androidx.preference` 里持有 `PreferenceScreen` 字段的 = PreferenceManager；持有它且父类是 Fragment 的 = 基类；基类唯一的抽象无参 void 方法 = 构建方法；子类即设置页 |
+| 点击监听 | `Preference` 里类型为接口、且接口有 `(Preference)Z` 方法的字段 |
+| 当前引擎 | 直接读 SharedPreferences `search_preference` / `web_engine`（默认 `0x38a`） |
+
+下面的「三个版本对照」表仅作历史记录，v1.9.0 的代码已经不再引用这些名字。
+
+## 0. 三个版本的类名对照（v1.7.0 ~ v1.8.0 用，v1.9.0 起已移除）
 
 | 用途 | 8.90.67.0 | 8.90.69.4 | 8.90.71.4 |
 |---|---|---|---|

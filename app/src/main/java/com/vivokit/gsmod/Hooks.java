@@ -74,6 +74,11 @@ public final class Hooks {
         ClassLoader cl = lp.classLoader;
         sCl = cl;
         log("install into " + lp.packageName);
+        try {
+            Discovery.resolve(cl, lp.appInfo);
+        } catch (Throwable t) {
+            log("discovery failed: " + t);
+        }
 
         safe(() -> hookTabProvider(cl));
         safe(() -> hookShortVideo(cl));
@@ -102,92 +107,27 @@ public final class Hooks {
         }
     }
 
-    // ---------------- 版本兼容：混淆名在版本之间会变，按顺序试 ----------------
-    // 三版对照（67.0 → 69.4 → 71.4）：
-    //   fr.a   → gr.a   → hr.a          Tab 列表提供者
-    //   gq.e   → hq.e   → iq.e          WebViewClient
-    //   qt.c   → qt.c   → rt.c          结果列表适配器
-    //   i0.F   → j0.G   → h0.G          “点开浏览器”出口
-    //   k6     → j6     → k6            综合页网页区块适配器
-    //   bq.g   → cq.g   → dq.g          SearchViewCallback
-    //   kq.a   → lq.a   → mq.a          WebChangedListener
-    //   SearchResultView.I → K（不变）  搜索开始
-    //   jm.c.a(kp.h) → st.i.o() → tt.j.o()   取当前引擎
-    //   Preference 点击监听 x.c() → x.d() → x.f()（按签名认，不写死）
-    //   设置页构建 j() → k()（不变），设置页类名每版都变
+    // ---------------- 自动发现（方案 A）：不写死任何混淆名 ----------------
+    // 类名、方法名都在 install() 时由 Discovery 按结构特征从 APK 的 dex 里现找，
+    // 见 Discovery.java / DexIndex.java。这里只保留几个取值的小助手。
 
-    /** 依次尝试多个类名，返回第一个存在且带有指定方法的类（防止同名类撞车）。 */
-    private static Class<?> findClassWith(ClassLoader cl, String[] names, String method,
-                                          Object... params) {
-        for (String n : names) {
-            try {
-                Class<?> c = XposedHelpers.findClass(n, cl);
-                XposedHelpers.findMethodExact(c, method, params);
-                return c;
-            } catch (Throwable ignored) {
-            }
+    private static Class<?> needClass(ClassLoader cl, String name, String what) {
+        if (name == null || name.isEmpty()) {
+            throw new RuntimeException("not discovered: " + what);
         }
-        throw new RuntimeException("no class has " + method + ": "
-                + java.util.Arrays.toString(names));
+        return XposedHelpers.findClass(name, cl);
     }
 
-    /** 依次尝试多个类名，返回第一个存在的。 */
-    private static Class<?> findAny(ClassLoader cl, String... names) {
-        for (String n : names) {
-            try {
-                return XposedHelpers.findClass(n, cl);
-            } catch (Throwable ignored) {
-            }
-        }
-        throw new RuntimeException("class not found: " + java.util.Arrays.toString(names));
-    }
-
-    /** 依次尝试多个方法名，挂第一个存在的。 */
-    private static void hookMethodAny(Class<?> cls, String[] names, Object... params) {
-        for (String n : names) {
-            try {
-                XposedHelpers.findAndHookMethod(cls, n, params);
-                return;
-            } catch (Throwable ignored) {
-            }
-        }
-        throw new RuntimeException("method not found: " + cls.getName()
-                + " " + java.util.Arrays.toString(names));
-    }
-
-    /** 依次尝试“类名 × 方法名”，挂第一个签名对得上的。 */
-    private static void hookOnAny(ClassLoader cl, String[] classes, String[] methods,
-                                  Object... params) {
-        for (String cn : classes) {
-            Class<?> c;
-            try {
-                c = XposedHelpers.findClass(cn, cl);
-            } catch (Throwable ignored) {
-                continue;
-            }
-            for (String mn : methods) {
-                try {
-                    XposedHelpers.findAndHookMethod(c, mn, params);
-                    return;
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        throw new RuntimeException("no hook point: " + java.util.Arrays.toString(classes)
-                + " " + java.util.Arrays.toString(methods));
-    }
-
-    /** WebViewClient：8.90.67.0 是 gq.e，8.90.69.4 是 hq.e，8.90.71.4 是 iq.e（同名类可能是别的类）。 */
     private static Class<?> webViewClient(ClassLoader cl) {
-        Class<?> wv = XposedHelpers.findClass("com.vivo.v5.webkit.WebView", cl);
-        return findClassWith(cl, new String[]{"gq.e", "hq.e", "iq.e"},
-                "onPageFinished", wv, String.class);
+        return needClass(cl, Discovery.webViewClient, "webViewClient");
     }
 
-    /** 结果列表适配器：8.90.67.0/69.4 是 qt.c，8.90.71.4 是 rt.c。 */
     private static Class<?> resultAdapter(ClassLoader cl) {
-        return findClassWith(cl, new String[]{"qt.c", "rt.c"}, "i",
-                int.class, ArrayList.class, String.class, int.class, String.class);
+        return needClass(cl, Discovery.resultAdapter, "resultAdapter");
+    }
+
+    private static Class<?> tabProvider(ClassLoader cl) {
+        return needClass(cl, Discovery.tabProvider, "tabProvider");
     }
 
     // ---------------- 运行日志（注入进程 → 模块 App，用户可直接在 App 里复制） ----------------
@@ -196,7 +136,7 @@ public final class Hooks {
     private static final Object LOG_LOCK = new Object();
     private static volatile long lastFlushAt;
 
-    private static void log(String msg) {
+    static void log(String msg) {
         try {
             XposedBridge.log(TAG + msg);
         } catch (Throwable ignored) {
@@ -286,8 +226,8 @@ public final class Hooks {
     // =====================================================================
 
     private static void hookTabProvider(ClassLoader cl) {
-        Class<?> cls = findClassWith(cl, new String[]{"gr.a", "fr.a", "hr.a"}, "b", Context.class);
-        XposedBridge.hookAllMethods(cls, "b", new XC_MethodHook() {
+        Class<?> cls = tabProvider(cl);
+        XposedBridge.hookAllMethods(cls, Discovery.tabListMethod, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 try {
@@ -430,7 +370,8 @@ public final class Hooks {
 
     private static void hookShortVideo(ClassLoader cl) {
         final Class<?> cls = resultAdapter(cl);
-        XposedHelpers.findAndHookMethod(cls, "i", int.class, ArrayList.class, String.class,
+        XposedHelpers.findAndHookMethod(cls, Discovery.resultAdapterPopulateMethod,
+                int.class, ArrayList.class, String.class,
                 int.class, String.class, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
@@ -466,7 +407,8 @@ public final class Hooks {
                 });
 
         // 顺带记录“这个 tab 里有哪些卡片、卡片叫什么”，供设置页的 tab 详情展示
-        XposedHelpers.findAndHookMethod(cls, "i", int.class, ArrayList.class, String.class,
+        XposedHelpers.findAndHookMethod(cls, Discovery.resultAdapterPopulateMethod,
+                int.class, ArrayList.class, String.class,
                 int.class, String.class, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
@@ -659,55 +601,32 @@ public final class Hooks {
         }
     }
 
-    /** 当前搜索来源引擎（0x385 百度 / 0x389 头条 / 0x38a 抖音）。取不到返回 -1。 */
+    /**
+     * 当前搜索来源引擎（0x385 百度 / 0x389 头条 / 0x38a 抖音）。
+     * 直接读 SharedPreferences（search_preference / web_engine，默认 0x38a），
+     * 不再依赖那个每版都改名的单例类。读不到返回 -1。
+     */
     private static int currentEngine() {
-        // 8.90.69.4：st.i 变成了单例（o()）；8.90.71.4：又改名叫 tt.j
-        for (String name : new String[]{"st.i", "tt.j"}) {
-            try {
-                Class<?> sti = XposedHelpers.findClass(name, sCl);
-                Object inst = XposedHelpers.callStaticMethod(sti, "o");
-                if (inst != null) {
-                    Object v = XposedHelpers.callMethod(inst, "A");
-                    if (v instanceof Integer) return (Integer) v;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        // 8.90.67.0：jm.c.a(kp.h) 按接口查服务
         try {
-            Class<?> jmc = sJmc != null ? sJmc : (sJmc = XposedHelpers.findClass("jm.c", sCl));
-            Class<?> iface = sStiIface != null
-                    ? sStiIface : (sStiIface = XposedHelpers.findClass("kp.h", sCl));
-            Object sti = XposedHelpers.callStaticMethod(jmc, "a", iface);
-            if (sti != null) {
-                Object v = XposedHelpers.callMethod(sti, "A");
-                if (v instanceof Integer) return (Integer) v;
+            Context c = app();
+            if (c != null) {
+                return c.getSharedPreferences("search_preference", Context.MODE_PRIVATE)
+                        .getInt("web_engine", ENGINE_DOUYIN);
             }
         } catch (Throwable ignored) {
         }
         return -1;
     }
 
-    /**
-     * 综合页的网页内容区块要不要屏蔽。
-     * <p>
-     * 8.90.67.0：{@code jm.c.a(Class)} 是“按接口 Class 查服务”的映射表，必须传 {@code kp.h}
-     * （st.i 实现的是这个接口）。
-     * 8.90.69.4：这两个类没了，{@code st.i} 自己成了单例，用 {@code st.i.o().A()} 取。
-     */
+    /** 综合页的网页内容区块要不要屏蔽（引擎是抖音或识别不出时屏蔽）。 */
     private static boolean shouldBlockComprehensiveWeb() {
         try {
             int eng = currentEngine();
-            // 识别不出引擎时也按“要屏蔽”处理：这个开关是用户主动打开的
             return eng < 0 || eng == ENGINE_DOUYIN;
         } catch (Throwable t) {
             return true;
         }
     }
-
-    private static Class<?> sJmc;
-    private static Class<?> sStiIface;
-    private static Class<?> sStiImpl;
 
     /** 正在执行 SearchResultView.I()/K()：只有在这期间才需要拦 fr.a.d("webpage") */
     private static volatile boolean inStartSearch;
@@ -719,9 +638,7 @@ public final class Hooks {
      */
     private static void hookComprehensiveWebNet(ClassLoader cl) {
         try {
-            Class<?> cls = findClassWith(cl, new String[]{
-                    "com.vivo.globalsearch.result_page.adapter.j6",
-                    "com.vivo.globalsearch.result_page.adapter.k6"}, "getCount");
+            Class<?> cls = needClass(cl, Discovery.compAdapter, "compAdapter");
             XposedHelpers.findAndHookMethod(cls, "getCount", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -879,18 +796,21 @@ public final class Hooks {
                 // 这两个回调接口在 8.90.69.4 里换了包名（bq.g/kq.a → cq.g/lq.a），
                 // 直接从 c() 的形参类型上取，免得再猜。
                 Class<?> cbCls = null, listenerCls = null;
+                String cMethod = null;
                 for (java.lang.reflect.Method m : cls.getDeclaredMethods()) {
-                    if (!"c".equals(m.getName()) || m.getParameterCount() != 6) continue;
+                    if (m.getParameterCount() != 6) continue;
                     Class<?>[] pt = m.getParameterTypes();
-                    if (pt[0] == Context.class) {
+                    if (pt[0] == Context.class && pt[3] == Integer.class
+                            && pt[4] == String.class && pt[5] == String.class
+                            && m.getReturnType() == void.class) {
                         cbCls = pt[1];
                         listenerCls = pt[2];
+                        cMethod = m.getName();
                         break;
                     }
                 }
-                if (cbCls == null) cbCls = findAny(cl, "cq.g", "bq.g");
-                if (listenerCls == null) listenerCls = findAny(cl, "lq.a", "kq.a");
-                XposedHelpers.findAndHookMethod(cls, "c", Context.class,
+                if (cMethod == null) throw new RuntimeException("WebPageWebView.c not found");
+                XposedHelpers.findAndHookMethod(cls, cMethod, Context.class,
                         cbCls, listenerCls,
                         Integer.class, String.class, String.class,
                         new XC_MethodHook() {
@@ -1850,14 +1770,12 @@ public final class Hooks {
         try {
             Class<?> scene = XposedHelpers.findClass(
                     "com.vivo.globalsearch.business_common.channel.WebChannelHelper$ChannelScene", cl);
-            // 8.90.67.0: utils.i0.F(Context,url,keyword,engine,extra,scene)
-            // 8.90.69.4: utils.j0.G(同签名) —— 按签名试，避免撞上同名不同类的 utils.i0 / utils.j0
-            hookOnAny(cl,
-                    new String[]{
-                            "com.vivo.globalsearch.business_common.utils.i0",
-                            "com.vivo.globalsearch.business_common.utils.j0",
-                            "com.vivo.globalsearch.business_common.utils.h0"},
-                    new String[]{"F", "G"},
+            // utils 包下那个 6 参静态方法（各版本名字不同，由 Discovery 找）
+            Class<?> cls = needClass(cl, Discovery.openBrowser, "openBrowser");
+            if (Discovery.openBrowserMethod == null) {
+                throw new RuntimeException("not discovered: openBrowserMethod");
+            }
+            XposedHelpers.findAndHookMethod(cls, Discovery.openBrowserMethod,
                     Context.class, String.class, String.class,
                     int.class, String.class, scene, new XC_MethodHook() {
                         @Override
@@ -1945,8 +1863,9 @@ public final class Hooks {
      */
     private static void hookWebTabName(ClassLoader cl) {
         try {
-            Class<?> cls = findClassWith(cl, new String[]{"gr.a", "fr.a", "hr.a"}, "a", Context.class);
-            XposedHelpers.findAndHookMethod(cls, "a", Context.class, new XC_MethodHook() {
+            Class<?> cls = tabProvider(cl);
+            XposedHelpers.findAndHookMethod(cls, Discovery.tabNameMethod,
+                    Context.class, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     try {
@@ -1970,8 +1889,11 @@ public final class Hooks {
                     "com.vivo.globalsearch.result_page.view.SearchResultView", cl);
             Class<?> info = XposedHelpers.findClass(
                     "com.vivo.globalsearch.business_common.bean.SearchInfoItem", cl);
-            // 8.90.67.0: I(SearchInfoItem, boolean)；8.90.69.4: K(SearchInfoItem, boolean)
-            hookMethodAny(sr, new String[]{"K", "I"}, info, boolean.class, new XC_MethodHook() {
+            if (Discovery.searchStartMethod == null) {
+                throw new RuntimeException("not discovered: searchStartMethod");
+            }
+            XposedHelpers.findAndHookMethod(sr, Discovery.searchStartMethod,
+                    info, boolean.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     inStartSearch = true;
@@ -1988,10 +1910,9 @@ public final class Hooks {
 
         // ---- 护栏 2：I() 期间，网页 tab 定位不到时让 d() 返回 false ----
         try {
-            Class<?> fa = findClassWith(cl, new String[]{"gr.a", "fr.a", "hr.a"}, "d",
-                    Context.class, String.class);
-            XposedHelpers.findAndHookMethod(fa, "d", Context.class, String.class,
-                    new XC_MethodHook() {
+            Class<?> fa = tabProvider(cl);
+            XposedHelpers.findAndHookMethod(fa, Discovery.tabHasTypeMethod,
+                    Context.class, String.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             try {
@@ -2001,7 +1922,8 @@ public final class Hooks {
                                 if (!(ctx instanceof Context)) return;
                                 // 直接看真实列表里有没有 typeId == 2 的项；
                                 // 没有就说明 l(2) 会返回 0，必须阻止这次覆盖。
-                                Object list = XposedHelpers.callMethod(param.thisObject, "b", ctx);
+                                Object list = XposedHelpers.callMethod(param.thisObject,
+                                        Discovery.tabListMethod, ctx);
                                 if (!(list instanceof List)) return;
                                 boolean has2 = false;
                                 for (Object tab : (List<?>) list) {
@@ -2110,31 +2032,16 @@ public final class Hooks {
                 }
             }
         };
-        // 8.90.71.4：settingpage.view.r0、dj.*、fu.c，方法 k()
-        // 8.90.69.4：settingpage.view.q0、ej.*、eu.b，方法 k()
-        String[] newTargets = {
-                "com.vivo.globalsearch.settingpage.view.r0",
-                "dj.d", "dj.i", "dj.l", "dj.m", "fu.c",
-                "com.vivo.globalsearch.settingpage.view.q0",
-                "ej.d", "ej.h", "ej.k", "ej.m", "eu.b"
-        };
-        for (String name : newTargets) {
-            try {
-                Class<?> c = XposedHelpers.findClass(name, cl);
-                XposedBridge.hookAllMethods(c, "k", add);
-            } catch (Throwable t) {
-                log("settingsEntry " + name + ": " + t);
-            }
+        // 设置页类和方法名全部由 Discovery 找出（子类关系 + 抽象构建方法）
+        if (Discovery.prefBuildMethod == null || Discovery.prefPages.isEmpty()) {
+            log("settingsEntry: not discovered (buildMethod=" + Discovery.prefBuildMethod
+                    + " pages=" + Discovery.prefPages + ")");
+            return;
         }
-        // 8.90.67.0 兜底
-        String[] oldTargets = {
-                "com.vivo.globalsearch.settingpage.view.g1",
-                "com.vivo.globalsearch.settingpage.view.h0"
-        };
-        for (String name : oldTargets) {
+        for (String name : Discovery.prefPages) {
             try {
                 Class<?> c = XposedHelpers.findClass(name, cl);
-                XposedBridge.hookAllMethods(c, "j", add);
+                XposedBridge.hookAllMethods(c, Discovery.prefBuildMethod, add);
             } catch (Throwable t) {
                 log("settingsEntry " + name + ": " + t);
             }
@@ -2155,18 +2062,30 @@ public final class Hooks {
      *       addPreference → {@code PreferenceGroup.W(Preference)}。</li>
      * </ul>
      */
+    /** 在 obj 的类层级里按字段类型找值（字段名是混淆的，类型不是）。 */
+    private static Object getFieldByType(Object obj, String typeName) {
+        if (obj == null || typeName == null) return null;
+        try {
+            Class<?> target = Class.forName(typeName, false, obj.getClass().getClassLoader());
+            for (Class<?> k = obj.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+                for (java.lang.reflect.Field f : k.getDeclaredFields()) {
+                    if (f.getType() == target) {
+                        f.setAccessible(true);
+                        return f.get(obj);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private static void addEntry(Object fragment) {
         if (fragment == null) return;
 
-        Object mgr;
-        Object screen;
-        try {
-            mgr = XposedHelpers.getObjectField(fragment, "s");
-            if (mgr == null) return;
-            screen = XposedHelpers.getObjectField(mgr, "g");
-        } catch (Throwable t) {
-            return;
-        }
+        Object mgr = getFieldByType(fragment, DexIndex.toName(Discovery.prefManager));
+        if (mgr == null) return;
+        Object screen = getFieldByType(mgr, "androidx.preference.PreferenceScreen");
         if (screen == null) return;
         // 只认真正的 PreferenceScreen，防止误挂到同名类上
         if (!"androidx.preference.PreferenceScreen".equals(screen.getClass().getName())) return;
@@ -2200,7 +2119,10 @@ public final class Hooks {
             XposedHelpers.callMethod(pref, "M", "全局搜索增强");                     // setTitle
             XposedHelpers.callMethod(pref, "L", "短视频卡片 · Tab 管理 · 外链行为 · 自定义源"); // setSummary
 
-            Class<?> listenerCls = Class.forName("androidx.preference.x", false,
+            if (Discovery.prefListenerIface == null || Discovery.prefListenerField == null) {
+                throw new RuntimeException("listener not discovered");
+            }
+            Class<?> listenerCls = Class.forName(Discovery.prefListenerIface, false,
                     ctx.getClassLoader());
             Object listener = Proxy.newProxyInstance(listenerCls.getClassLoader(),
                     new Class<?>[]{listenerCls}, (proxy, method, args) -> {
@@ -2218,7 +2140,7 @@ public final class Hooks {
                         }
                         return null;
                     });
-            XposedHelpers.setObjectField(pref, "L1", listener);                     // 点击监听
+            XposedHelpers.setObjectField(pref, Discovery.prefListenerField, listener); // 点击监听
 
             Object container = null;
             try {
